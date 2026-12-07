@@ -3,8 +3,8 @@
 The toolset provides four health model commands. `healthmodels list` and `healthmodels get` read the model as an Azure resource.
 They return properties such as its name, resource group, location, provisioning state, and overall health.
 `healthmodels inspect` reads the model's contents, including its entities, signals, dependency graph, and history.
-`healthmodels build` creates, updates, and deletes health model resources from a CloudHealth manifest. The manifest uses the
-object shapes that `inspect` returns.
+`healthmodels build` creates, updates, and deletes child resources of an existing health model from a CloudHealth manifest.
+The manifest uses the object shapes that `inspect` returns. The command never creates or changes the parent health model.
 
 ## Inspect a model
 
@@ -85,9 +85,11 @@ provisioning state, tags, signal aggregation groups, and dependency rollup (`pro
   command.
 - The command uses read-only POST operations for history, signal history, and annotations.
 
-## Build a model
+## Build an existing model's sub-resources
 
-`azmcp monitor healthmodels build` creates, updates, and deletes resources in one health model from a CloudHealth manifest.
+`azmcp monitor healthmodels build` creates, updates, and deletes child resources in an existing health model from a
+CloudHealth manifest. The parent identified by `--health-model` must already exist. The command checks it before reading or
+writing child resources, and never creates, updates, or deletes the parent or changes its location, tags, or identity.
 The manifest contains CloudHealth API objects. The command calls only the CloudHealth API.
 
 ```bash
@@ -101,16 +103,17 @@ Every section is optional. Resource bodies have the shape that `inspect` returns
 
 | Section | Holds |
 | --- | --- |
-| `model` | `{location, tags, identity}` of the model itself |
 | `authenticationSettings`, `signalDefinitions`, `entities`, `relationships`, `discoveryRules` | `[{name, properties}]` |
 | `delete` | Use `{<section>: [names]}` for any child resource section. The command does not delete the model. |
 
+- The `model` and `healthModel` sections are unsupported and the command rejects them. Parent model creation and updates
+  must happen separately; `--health-model` only identifies the existing target.
 - The build command merges each named resource with the live resource. It creates the resource when no live resource exists.
   The build merges each property. A `null` value removes a property. An array replaces the live array. To remove a
   signal, omit it from the entity's complete `signals` array.
 - When you delete an entity, the CloudHealth API deletes its relationships. The build reports `Unchanged` when the resource
-  to delete is absent. A delete fails when the model does not exist. The model check prevents a misspelled model name from
-  producing a successful delete result.
+  to delete is absent. A missing parent model fails the command before child reads or writes, so a misspelled model name
+  cannot produce a successful delete result.
 - The command rejects each unsupported field by name before it starts a write. The build removes fields that only the
   service sets, such as `id`, `systemData`, `provisioningState`, and `healthState`. You can send a resource from
   `inspect` without removing these fields first.
@@ -120,18 +123,17 @@ Every section is optional. Resource bodies have the shape that `inspect` returns
 - A manifest can contain at most 1,000,000 characters and 1,000 named resources.
 - The build runs at most 8 Azure requests concurrently.
 
-### Create a model
+### Build child resources
 
 ```json
 {
-  "model": { "location": "swedencentral", "identity": { "type": "SystemAssigned" } },
   "authenticationSettings": [ { "name": "auth-system", "properties": { "authenticationKind": "ManagedIdentity", "managedIdentityName": "SystemAssigned" } } ],
   "entities": [ { "name": "shop", "properties": { "displayName": "Shop" } }, { "name": "api", "properties": { "displayName": "API" } } ],
   "relationships": [ { "name": "shop-api", "properties": { "parentEntityName": "shop", "childEntityName": "api" } } ]
 }
 ```
 
-The root entity name matches the health model name.
+The parent health model must already exist. The root entity name matches the health model name.
 
 ### Change one property
 
@@ -149,9 +151,9 @@ The command changes only the named property. To change a signal, send the entity
 
 ### Order and result
 
-- The build writes resource kinds in this order: model, authentication settings, signal definitions, entities, discovery
+- The build writes child resource kinds in this order: authentication settings, signal definitions, entities, discovery
   rules, and relationships. It writes resources of the same kind in parallel. If a resource kind fails, the build does not
-  start the next kind.
+  start the next kind. It never writes the parent model.
 - The build runs deletes in reverse order. It runs deletes only after every write succeeds. A failed delete stops the
   remaining deletes. This prevents a delete after a failed write.
 - The result contains `succeeded` and `errors` lists. `succeeded` contains `{kind, name, action}`. `action` is `Created`,
@@ -165,4 +167,4 @@ The command changes only the named property. To change a signal, send the entity
 | --- | --- |
 | 200 | The `succeeded` list contains every resource. |
 | 207 | The build changes at least one resource, and `errors` is not empty. |
-| 400 | The build changes no resource, and `errors` is not empty. |
+| 400 | Validation failed, the parent model does not exist, or the build changes no resource and `errors` is not empty. |

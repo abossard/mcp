@@ -46,9 +46,9 @@ public class HealthModelBuildCommandTests : SubscriptionCommandUnitTestsBase<Hea
     }
 
     [Theory]
-    [InlineData(true, true, HttpStatusCode.MultiStatus, "Some resource operations do not succeed")]
-    [InlineData(false, true, HttpStatusCode.BadRequest, "The command changes no resource")]
-    [InlineData(false, false, HttpStatusCode.BadRequest, "The command changes no resource")]
+    [InlineData(true, true, HttpStatusCode.MultiStatus, "Some sub-resource operations do not succeed")]
+    [InlineData(false, true, HttpStatusCode.BadRequest, "The command changes no sub-resource")]
+    [InlineData(false, false, HttpStatusCode.BadRequest, "The command changes no sub-resource")]
     public async Task ExecuteAsync_ReportsWhatWentWrong_InItsStatus(bool wrote, bool unchanged, HttpStatusCode status, string message)
     {
         Returns(new([.. wrote ? [s_created] : Array.Empty<HealthModelBuildSuccess>(), .. unchanged ? [s_unchanged] : Array.Empty<HealthModelBuildSuccess>()], [s_refused]));
@@ -78,6 +78,8 @@ public class HealthModelBuildCommandTests : SubscriptionCommandUnitTestsBase<Hea
     [InlineData("""{"entities":[],"entities":[{"name":"x"}]}""")]
     [InlineData("""{"delete":{"authenticationSettings,signalDefinitions":["web"]}}""")]
     [InlineData("""{"delete":{"model":true}}""")]
+    [InlineData("""{"model":{"location":"swedencentral"}}""")]
+    [InlineData("""{"healthModel":{"tags":{"owner":"team"}}}""")]
     [InlineData("""{"patches":[{"kind":"entities","names":["api"],"set":{"/properties/impact":"Limited"}}]}""")]
     public async Task ExecuteAsync_RefusesAMistakenManifest_ByItsOwnMessage(string manifest)
     {
@@ -101,8 +103,19 @@ public class HealthModelBuildCommandTests : SubscriptionCommandUnitTestsBase<Hea
     }
 
     [Theory]
+    [InlineData("../rg", TestHealthModel)]
+    [InlineData(TestResourceGroup, "../shop")]
+    public async Task ExecuteAsync_RejectsPathLikeTargets_WithoutCallingTheService(string resourceGroup, string healthModel)
+    {
+        var response = await ExecuteCommandAsync($"--subscription {TestSubscription} --tenant {TestTenant} --resource-group {resourceGroup} --health-model {healthModel} --manifest {{}}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.Status);
+        await Service.DidNotReceive().BuildHealthModel(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData(404, "ParentResourceNotFound", HttpStatusCode.NotFound, "The command cannot find the health model or resource group.")]
-    [InlineData(403, "AuthorizationFailed", HttpStatusCode.Forbidden, "The command cannot build the health model because the caller lacks authorization. If the subscription belongs to another tenant, specify --tenant. ARM reports: Forbidden")]
+    [InlineData(403, "AuthorizationFailed", HttpStatusCode.Forbidden, "The command cannot build sub-resources of the health model because the caller lacks authorization. If the subscription belongs to another tenant, specify --tenant. ARM reports: Forbidden")]
     public async Task ExecuteAsync_MapsServiceFailures(int status, string code, HttpStatusCode expected, string message)
     {
         Service.BuildHealthModel(TestSubscription, TestResourceGroup, TestHealthModel, Arg.Any<string>(), TestTenant, Arg.Any<CancellationToken>())

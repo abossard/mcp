@@ -10,13 +10,14 @@ using static Azure.Mcp.Tools.Monitor.Tests.HealthModels.HealthModelBuildFixture;
 namespace Azure.Mcp.Tools.Monitor.Tests.HealthModels;
 
 /// <summary>
-/// This client stores a health model in memory and reproduces service behavior. A write replaces the resource. When the client
-/// deletes an entity, it also removes the entity's relationships. The client returns status 400 when
+/// This client stores the sub-resources of an existing health model in memory and reproduces service behavior. A write replaces
+/// the resource. When the client deletes an entity, it also removes the entity's relationships. The client returns status 400 when
 /// <paramref name="refused"/> contains the resource key.
 /// </summary>
 internal sealed class FakeHealthModelBuildClient(Dictionary<string, JsonObject>? live = null, params string[] refused) : IHealthModelBuildClient
 {
     private readonly Dictionary<string, JsonObject> _live = live ?? new(StringComparer.Ordinal);
+    private readonly bool _modelExists = live is not null;
 
     internal Dictionary<string, JsonObject> Live => _live;
 
@@ -27,6 +28,12 @@ internal sealed class FakeHealthModelBuildClient(Dictionary<string, JsonObject>?
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     internal List<string> Made(string call) => [.. Calls.Where(entry => entry.StartsWith(call + " ", StringComparison.Ordinal)).Select(entry => entry[(call.Length + 1)..])];
+
+    public Task<bool> HealthModelExistsAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"get model/{Model}");
+        return Task.FromResult(_modelExists);
+    }
 
     public Task<JsonObject?> GetAsync(HealthModelKind kind, string name, CancellationToken cancellationToken)
     {

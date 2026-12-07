@@ -24,7 +24,17 @@ internal sealed class MonitorHealthModelBuildService(IAzureService azureService)
             (nameof(resourceGroup), resourceGroup),
             (nameof(healthModel), healthModel),
             (nameof(manifest), manifest));
-        var parsed = HealthModelBuildManifest.Parse(manifest, healthModel);
+        if (!HealthModelBuildManifest.IsSinglePathSegment(resourceGroup))
+        {
+            throw new ArgumentException("Resource group must be a single non-empty ARM path segment.", nameof(resourceGroup));
+        }
+
+        if (!HealthModelBuildManifest.IsSinglePathSegment(healthModel))
+        {
+            throw new ArgumentException("Health model must be a single non-empty ARM path segment.", nameof(healthModel));
+        }
+
+        var parsed = HealthModelBuildManifest.Parse(manifest);
         var subscriptionId = await MonitorHealthModelService.ResolveSubscriptionId(AzureService, subscription, tenant, cancellationToken);
         var armClient = await CreateArmClientAsync(tenant, HealthModelApi.ClientOptions(), cancellationToken);
         var client = new HealthModelBuildClient(AzureService, armClient, HealthModelResource.CreateResourceIdentifier(subscriptionId, resourceGroup, healthModel));
@@ -33,21 +43,20 @@ internal sealed class MonitorHealthModelBuildService(IAzureService azureService)
 
     internal static async Task<HealthModelBuildResult> RunAsync(IHealthModelBuildClient client, HealthModelBuildManifest manifest, string healthModel, CancellationToken cancellationToken)
     {
-        var live = await ReadAsync(client, manifest, healthModel, cancellationToken);
-        return await HealthModelBuildExecutor.RunAsync(
-            HealthModelBuildPlanner.Plan(manifest, healthModel, live), client, MonitorHealthModelService.MaxConcurrentRequests, cancellationToken);
-    }
-
-    private static async Task<Dictionary<string, JsonObject>> ReadAsync(IHealthModelBuildClient client, HealthModelBuildManifest manifest, string healthModel, CancellationToken cancellationToken)
-    {
-        var live = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        if (await client.GetAsync(HealthModelKind.HealthModel, healthModel, cancellationToken) is not { } model)
+        if (!await client.HealthModelExistsAsync(cancellationToken))
         {
-            return live;
+            throw new ArgumentException($"Health model '{healthModel}' must already exist before monitor healthmodels build can run. The command never creates or updates the parent health model. Create the model separately, then rerun the build.");
         }
 
-        live[HealthModelBuildManifest.Key(HealthModelKind.HealthModel, healthModel)] = model;
-        var named = manifest.Writes.Select(write => (write.Kind, write.Name)).Concat(manifest.Deletes).Where(resource => resource.Kind != HealthModelKind.HealthModel).ToList();
+        var live = await ReadAsync(client, manifest, cancellationToken);
+        return await HealthModelBuildExecutor.RunAsync(
+            HealthModelBuildPlanner.Plan(manifest, live), client, MonitorHealthModelService.MaxConcurrentRequests, cancellationToken);
+    }
+
+    private static async Task<Dictionary<string, JsonObject>> ReadAsync(IHealthModelBuildClient client, HealthModelBuildManifest manifest, CancellationToken cancellationToken)
+    {
+        var live = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var named = manifest.Writes.Select(write => (write.Kind, write.Name)).Concat(manifest.Deletes).ToList();
         var found = new JsonObject?[named.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, named.Count),

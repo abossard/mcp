@@ -22,8 +22,8 @@ public class HealthModelBuildExecutorTests
         var result = await Run(Plan(Manifest().ToJsonString()), client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Errors);
-        Assert.Equal(55, result.Succeeded.Count(item => item.Action == HealthModelBuildAction.Created));
-        Assert.Equal(["model", "authenticationSettings", "entities", "relationships"], client.Made("put").Select(call => call[..call.IndexOf('/')]).Distinct());
+        Assert.Equal(54, result.Succeeded.Count(item => item.Action == HealthModelBuildAction.Created));
+        Assert.Equal(["authenticationSettings", "entities", "relationships"], client.Made("put").Select(call => call[..call.IndexOf('/')]).Distinct());
         Assert.Contains(new HealthModelBuildSuccess("entities", EntityName("flow-1"), HealthModelBuildAction.Created), result.Succeeded);
     }
 
@@ -35,7 +35,7 @@ public class HealthModelBuildExecutorTests
         var result = await Run(Plan(Manifest().ToJsonString(), client.Live), client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Errors);
-        Assert.Equal(55, result.Succeeded.Count(item => item.Action == HealthModelBuildAction.Unchanged));
+        Assert.Equal(54, result.Succeeded.Count(item => item.Action == HealthModelBuildAction.Unchanged));
         Assert.Empty(client.Calls);
     }
 
@@ -47,7 +47,7 @@ public class HealthModelBuildExecutorTests
 
         var result = await Run(Plan(Manifest().ToJsonString()), client, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(55 - 1 - 26, result.Succeeded.Count);
+        Assert.Equal(54 - 1 - 26, result.Succeeded.Count);
         var failed = Assert.Single(result.Errors, error => error.Kind == "entities");
         Assert.Equal(failing, failed.Name);
         Assert.Contains("Invalid property", failed.Message, StringComparison.Ordinal);
@@ -118,7 +118,7 @@ public class HealthModelBuildExecutorTests
         var result = await Run(Plan(Manifest().ToJsonString()).Take(1).ToList(), client, cancellationToken: TestContext.Current.CancellationToken);
 
         var error = Assert.Single(result.Errors);
-        Assert.Equal(("model", Model), (error.Kind, error.Name));
+        Assert.Equal(("authenticationSettings", "auth-system"), (error.Kind, error.Name));
         Assert.Equal("HTTP 400 InvalidPayload: Payload validation error: 'Unit' is required.", error.Message);
     }
 
@@ -136,7 +136,7 @@ public class HealthModelBuildExecutorTests
 
         var result = await Run(Plan(Manifest().ToJsonString()), client, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(1 + 1, result.Succeeded.Count);
+        Assert.Single(result.Succeeded);
         Assert.Equal(27 + 26, result.Errors.Count);
         Assert.Equal(thrown.Message, result.Errors.First(error => error.Kind == "entities").Message);
     }

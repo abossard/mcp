@@ -6,9 +6,12 @@ using Azure.Mcp.Tools.Monitor.Models.HealthModels;
 
 namespace Azure.Mcp.Tools.Monitor.Services;
 
-/// <summary>Provides CloudHealth operations for one resource after the planner finishes.</summary>
+/// <summary>Provides parent-existence and child-resource CloudHealth operations for a build.</summary>
 internal interface IHealthModelBuildClient
 {
+    /// <summary>Returns whether the target parent health model exists.</summary>
+    Task<bool> HealthModelExistsAsync(CancellationToken cancellationToken);
+
     /// <summary>Returns the resource in CloudHealth SDK JSON form. Returns null when the resource does not exist.</summary>
     Task<JsonObject?> GetAsync(HealthModelKind kind, string name, CancellationToken cancellationToken);
 

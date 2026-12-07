@@ -109,12 +109,6 @@ internal static class HealthModelBuildFixture
 
         return new JsonObject
         {
-            ["model"] = new JsonObject
-            {
-                ["location"] = "swedencentral",
-                ["tags"] = new JsonObject { ["owner"] = "andre" },
-                ["identity"] = new JsonObject { ["type"] = "SystemAssigned" },
-            },
             ["authenticationSettings"] = new JsonArray(new JsonObject
             {
                 ["name"] = "auth-system",
@@ -126,7 +120,7 @@ internal static class HealthModelBuildFixture
     }
 
     internal static List<HealthModelBuildStep> Plan(string manifest, Dictionary<string, JsonObject>? live = null) =>
-        HealthModelBuildPlanner.Plan(HealthModelBuildManifest.Parse(manifest, Model), Model, live ?? new());
+        HealthModelBuildPlanner.Plan(HealthModelBuildManifest.Parse(manifest), live ?? new());
 
     internal static Dictionary<string, JsonObject> LiveModel() => Live(Plan(Manifest(positions: true).ToJsonString()));
 

@@ -3,10 +3,9 @@
 
 namespace Azure.Mcp.Tools.Monitor.Models.HealthModels;
 
-/// <summary>Identifies resource kinds. The enum order defines the write order and the reverse delete order.</summary>
+/// <summary>Identifies child resource kinds. The enum order defines the write order and the reverse delete order.</summary>
 internal enum HealthModelKind
 {
-    HealthModel,
     AuthenticationSettings,
     SignalDefinitions,
     Entities,

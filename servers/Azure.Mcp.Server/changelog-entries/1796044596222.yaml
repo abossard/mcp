@@ -1,3 +1,3 @@
 changes:
-  - section: "Features Added"
-    description: "The `monitor healthmodels build` command creates an Azure Monitor health model from a CloudHealth manifest. It updates, renames, or deletes resources in the model."
+  - section: "Breaking Changes"
+    description: "The `monitor healthmodels build` command now requires an existing parent Azure Monitor health model and only creates, updates, renames, or deletes its child resources. Manifest `model` and `healthModel` sections are rejected, and the command no longer changes the parent model's location, tags, or identity."
