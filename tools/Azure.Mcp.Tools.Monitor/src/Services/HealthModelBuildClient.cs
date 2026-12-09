@@ -20,9 +20,11 @@ internal sealed class HealthModelBuildClient(IAzureService azureService, ArmClie
 
     private HealthModelCollection Models => armClient.GetResourceGroupResource(modelId.Parent).GetHealthModels();
 
+    public async Task<bool> HealthModelExistsAsync(CancellationToken cancellationToken) =>
+        (await Models.GetIfExistsAsync(modelId.Name, cancellationToken)).HasValue;
+
     public async Task<JsonObject?> GetAsync(HealthModelKind kind, string name, CancellationToken cancellationToken) => kind switch
     {
-        HealthModelKind.HealthModel => Json(await Models.GetIfExistsAsync(name, cancellationToken), resource => resource.Data),
         HealthModelKind.AuthenticationSettings => Json(await Model.GetHealthModelAuthenticationSettings().GetIfExistsAsync(name, cancellationToken), resource => resource.Data),
         HealthModelKind.SignalDefinitions => Json(await Model.GetHealthModelSignalDefinitions().GetIfExistsAsync(name, cancellationToken), resource => resource.Data),
         HealthModelKind.Entities => Json(await Model.GetHealthModelEntities().GetIfExistsAsync(name, cancellationToken: cancellationToken), resource => resource.Data),
@@ -33,7 +35,6 @@ internal sealed class HealthModelBuildClient(IAzureService azureService, ArmClie
 
     public Task PutAsync(HealthModelKind kind, string name, JsonObject body, CancellationToken cancellationToken) => kind switch
     {
-        HealthModelKind.HealthModel => PutAsync<HealthModelData, HealthModelResource>(Models.CreateOrUpdateAsync, name, body, cancellationToken),
         HealthModelKind.AuthenticationSettings => PutAsync<HealthModelAuthenticationSettingData, HealthModelAuthenticationSettingResource>(Model.GetHealthModelAuthenticationSettings().CreateOrUpdateAsync, name, body, cancellationToken),
         HealthModelKind.SignalDefinitions => PutAsync<HealthModelSignalDefinitionData, HealthModelSignalDefinitionResource>(Model.GetHealthModelSignalDefinitions().CreateOrUpdateAsync, name, body, cancellationToken),
         HealthModelKind.Entities => PutAsync<HealthModelEntityData, HealthModelEntityResource>(Model.GetHealthModelEntities().CreateOrUpdateAsync, name, body, cancellationToken),
@@ -50,7 +51,7 @@ internal sealed class HealthModelBuildClient(IAzureService azureService, ArmClie
             HealthModelKind.Entities => armClient.GetHealthModelEntityResource(modelId.AppendChildResource("entities", name)).DeleteAsync(WaitUntil.Started, cancellationToken),
             HealthModelKind.DiscoveryRules => armClient.GetHealthModelDiscoveryRuleResource(modelId.AppendChildResource("discoveryrules", name)).DeleteAsync(WaitUntil.Started, cancellationToken),
             HealthModelKind.Relationships => armClient.GetHealthModelRelationshipResource(modelId.AppendChildResource("relationships", name)).DeleteAsync(WaitUntil.Started, cancellationToken),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), "A build deletes the resources of a health model, not the model."),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         }), cancellationToken);
 
     private static JsonObject? Json<TResource, TData>(NullableResponse<TResource> response, Func<TResource, TData> dataOf)

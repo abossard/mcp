@@ -19,7 +19,6 @@ internal static class HealthModelWire
     /// </summary>
     internal static JsonObject Writable(HealthModelKind kind, JsonObject body) => kind switch
     {
-        HealthModelKind.HealthModel => Writable<HealthModelData>(body),
         HealthModelKind.AuthenticationSettings => Writable<HealthModelAuthenticationSettingData>(body),
         HealthModelKind.SignalDefinitions => Writable<HealthModelSignalDefinitionData>(body),
         HealthModelKind.Entities => Writable<HealthModelEntityData>(body),

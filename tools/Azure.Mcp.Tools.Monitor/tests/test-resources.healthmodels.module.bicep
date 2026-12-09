@@ -12,6 +12,8 @@ var readerRoleId = 'acdd72a7-3385-48ef-bd42-f606fba81ae7'
 var modelAName = '${baseName}-hm-a'
 var modelBName = '${baseName}-hm-b'
 var modelCName = '${baseName}-hm-c'
+var buildModelName = '${baseName}-hm-build'
+var buildGraphModelName = '${baseName}-hm-build-graph'
 
 resource emptyStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: toLower('${baseName}hm')
@@ -40,6 +42,31 @@ resource readerAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' =
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', readerRoleId)
     principalType: 'ServicePrincipal'
   }
+}
+
+// Existing parent models for the healthmodels build recorded tests. The build command only manages their child resources.
+resource healthModelBuild 'Microsoft.CloudHealth/healthmodels@2026-05-01-preview' = {
+  name: buildModelName
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${healthModelIdentity.id}': {}
+    }
+  }
+  properties: {}
+}
+
+resource healthModelBuildGraph 'Microsoft.CloudHealth/healthmodels@2026-05-01-preview' = {
+  name: buildGraphModelName
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${healthModelIdentity.id}': {}
+    }
+  }
+  properties: {}
 }
 
 // ============================================================

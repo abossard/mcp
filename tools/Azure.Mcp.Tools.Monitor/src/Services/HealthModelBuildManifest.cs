@@ -22,22 +22,27 @@ internal sealed record HealthModelBuildManifest(
     /// <summary>Returns the manifest section and result kind for a resource kind.</summary>
     internal static string Section(HealthModelKind kind) => kind switch
     {
-        HealthModelKind.HealthModel => "model",
         HealthModelKind.AuthenticationSettings => "authenticationSettings",
         HealthModelKind.SignalDefinitions => "signalDefinitions",
         HealthModelKind.Entities => "entities",
         HealthModelKind.DiscoveryRules => "discoveryRules",
         HealthModelKind.Relationships => "relationships",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The health model resource kind is unknown."),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The health model child resource kind is unknown."),
     };
 
     /// <summary>Returns a case-insensitive resource key from its section and name.</summary>
     internal static string Key(HealthModelKind kind, string name) => $"{Section(kind)}/{name.ToLowerInvariant()}";
 
+    internal static bool IsSinglePathSegment(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && value is not "." and not ".."
+        && value.AsSpan().IndexOfAny("/\\?#%") < 0
+        && !value.Any(char.IsControl);
+
     internal static ArgumentException Invalid(IReadOnlyList<string> mistakes) =>
         new("The --manifest value is invalid. " + string.Join(' ', mistakes.Take(MaxErrors)) + (mistakes.Count > MaxErrors ? $" ({mistakes.Count - MaxErrors} more)" : string.Empty));
 
-    internal static HealthModelBuildManifest Parse(string json, string healthModel)
+    internal static HealthModelBuildManifest Parse(string json)
     {
         var mistakes = new List<string>();
         var writes = new List<(HealthModelKind, string, JsonObject)>();
@@ -60,13 +65,13 @@ internal sealed record HealthModelBuildManifest(
             {
                 AddDeletes(value, deletes, deleted, mistakes);
             }
+            else if (IsParentSection(section))
+            {
+                mistakes.Add($"The '{section}' section is not supported. The build command only changes sub-resources of an existing health model; it never creates or updates the parent health model. Use --health-model to identify the existing parent.");
+            }
             else if (!s_kinds.TryGetValue(section, out var kind))
             {
                 mistakes.Add($"'{section}' is not a manifest section. The valid sections are {string.Join(", ", s_kinds.Keys)} and delete.");
-            }
-            else if (kind == HealthModelKind.HealthModel)
-            {
-                AddModel(value, healthModel, writes, mistakes);
             }
             else
             {
@@ -109,18 +114,6 @@ internal sealed record HealthModelBuildManifest(
         return null;
     }
 
-    private static void AddModel(JsonNode? value, string healthModel, List<(HealthModelKind, string, JsonObject)> writes, List<string> mistakes)
-    {
-        if (value is JsonObject body)
-        {
-            writes.Add((HealthModelKind.HealthModel, healthModel, body));
-        }
-        else
-        {
-            mistakes.Add("The model section must be an object.");
-        }
-    }
-
     private static void AddWrites(HealthModelKind kind, JsonNode? value, List<(HealthModelKind, string, JsonObject)> writes, HashSet<string> written, List<string> mistakes)
     {
         if (value is not JsonArray array)
@@ -131,10 +124,14 @@ internal sealed record HealthModelBuildManifest(
 
         for (var index = 0; index < array.Count; index++)
         {
-            if (array[index] is JsonObject body && Text(body["name"]) is { Length: > 0 } name)
+            if (array[index] is JsonObject body && Text(body["name"]) is { Length: > 0 } name && IsSinglePathSegment(name))
             {
                 writes.Add((kind, name, body));
                 AddKey(Key(kind, name), written, mistakes);
+            }
+            else if (array[index] is JsonObject invalidBody && Text(invalidBody["name"]) is { Length: > 0 })
+            {
+                mistakes.Add($"The {Section(kind)}[{index}].name must be a single non-empty path segment. It cannot contain '/', '\\', '?', '#', '%', or control characters, and cannot be '.' or '..'.");
             }
             else
             {
@@ -153,16 +150,31 @@ internal sealed record HealthModelBuildManifest(
 
         foreach (var (section, names) in kinds)
         {
-            if (!s_kinds.TryGetValue(section, out var kind) || kind == HealthModelKind.HealthModel)
+            if (IsParentSection(section))
             {
-                mistakes.Add($"The delete.{section} property does not identify a resource kind that can be deleted. The valid kinds are {string.Join(", ", s_kinds.Where(pair => pair.Value != HealthModelKind.HealthModel).Select(pair => pair.Key))}.");
+                mistakes.Add($"The delete.{section} property is not supported. The build command never deletes or changes the parent health model.");
             }
-            else if (names is JsonArray list && list.All(name => Text(name) is { Length: > 0 }))
+            else if (!s_kinds.TryGetValue(section, out var kind))
             {
-                foreach (var name in list.Select(Text))
+                mistakes.Add($"The delete.{section} property does not identify a resource kind that can be deleted. The valid kinds are {string.Join(", ", s_kinds.Keys)}.");
+            }
+            else if (names is JsonArray list)
+            {
+                for (var index = 0; index < list.Count; index++)
                 {
-                    deletes.Add((kind, name!));
-                    AddKey(Key(kind, name!), deleted, mistakes);
+                    if (Text(list[index]) is { Length: > 0 } name && IsSinglePathSegment(name))
+                    {
+                        deletes.Add((kind, name));
+                        AddKey(Key(kind, name), deleted, mistakes);
+                    }
+                    else if (Text(list[index]) is { Length: > 0 })
+                    {
+                        mistakes.Add($"The delete.{section}[{index}] name must be a single non-empty path segment. It cannot contain '/', '\\', '?', '#', '%', or control characters, and cannot be '.' or '..'.");
+                    }
+                    else
+                    {
+                        mistakes.Add($"The delete.{section}[{index}] entry must be a non-empty name.");
+                    }
                 }
             }
             else
@@ -181,4 +193,8 @@ internal sealed record HealthModelBuildManifest(
     }
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static bool IsParentSection(string section) =>
+        section.Equals("model", StringComparison.OrdinalIgnoreCase)
+        || section.Equals("healthModel", StringComparison.OrdinalIgnoreCase);
 }

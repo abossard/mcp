@@ -1170,7 +1170,7 @@
     },
     {
       "name": "build_azure_monitor_health_models",
-      "description": "Build Azure Monitor health models from CloudHealth API objects. Create or update a model. Change properties in entities, signals, rollups, or relationships. Delete entities, relationships, signal definitions, authentication settings, or discovery rules.",
+      "description": "Build child resources of an existing Azure Monitor health model from CloudHealth API objects. The parent model must already exist; this tool never creates, updates, or deletes it. Change properties in entities, signals, rollups, or relationships, or delete entities, relationships, signal definitions, authentication settings, or discovery rules.",
       "toolMetadata": {
         "destructive": {
           "value": true,

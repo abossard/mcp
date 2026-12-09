@@ -4192,15 +4192,16 @@ azmcp monitor healthmodels inspect --subscription <subscription> \
                                    [--top <top>] \
                                    [--cursor <cursor>]
 
-# Create, update, or delete resources in one health model from a CloudHealth manifest. The --manifest value is one JSON object.
-# The model section can contain location, tags, and identity. The authenticationSettings, signalDefinitions, entities,
-# relationships, and discoveryRules sections contain arrays of {name, properties}. The delete section contains
-# {<section>: [names]} for any child resource section.
+# Create, update, or delete child resources in an existing health model from a CloudHealth manifest. The parent identified
+# by --health-model must already exist; this command never creates, updates, or deletes it or changes its location, tags, or
+# identity. The --manifest value is one JSON object. The model and healthModel sections are unsupported and rejected.
+# The authenticationSettings, signalDefinitions, entities, relationships, and discoveryRules sections contain arrays of
+# {name, properties}. The delete section contains {<section>: [names]} for any child resource section.
 # The build merges each named resource with the live resource. It creates the resource when no live resource exists.
 # Set a property to null to remove it. An array replaces the live array. To remove a signal, omit it from the complete signals array.
 # The command rejects each unsupported field by name. It writes resources in dependency order. It runs deletes only after all writes succeed.
 # The result lists successful resources and errors. HTTP 207 means that the build changes at least one resource and reports errors.
-# HTTP 400 means that the build changes no resource and reports errors.
+# HTTP 400 means validation failed, the parent model does not exist, or the build changes no resource and reports errors.
 # ✅ Destructive | ✅ Idempotent | ❌ OpenWorld | ❌ ReadOnly | ❌ Secret | ❌ LocalRequired
 azmcp monitor healthmodels build --subscription <subscription> \
                                  --resource-group <resource-group> \

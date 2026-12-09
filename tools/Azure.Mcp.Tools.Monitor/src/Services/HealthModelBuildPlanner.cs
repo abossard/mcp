@@ -14,16 +14,8 @@ internal static class HealthModelBuildPlanner
     private static readonly string[] s_envelope = ["name", "id", "type", "systemData", "etag"];
     private static readonly HashSet<string> s_serviceOwned = new(StringComparer.Ordinal) { "provisioningState", "healthState", "status", "discoveredBy", "entityName", "error", "principalId", "tenantId", "clientId" };
 
-    internal static List<HealthModelBuildStep> Plan(HealthModelBuildManifest manifest, string healthModel, IReadOnlyDictionary<string, JsonObject> live)
+    internal static List<HealthModelBuildStep> Plan(HealthModelBuildManifest manifest, IReadOnlyDictionary<string, JsonObject> live)
     {
-        // A misspelled model name must not make a delete appear successful.
-        if (!live.ContainsKey(HealthModelBuildManifest.Key(HealthModelKind.HealthModel, healthModel))
-            && manifest.Writes.All(write => write.Kind != HealthModelKind.HealthModel)
-            && manifest.Writes.Count + manifest.Deletes.Count > 0)
-        {
-            throw new ArgumentException($"Health model '{healthModel}' does not exist. Check --health-model, --resource-group, and --subscription. To create the health model, add a model section with its location.");
-        }
-
         var mistakes = new List<string>();
         var steps = manifest.Writes.Select(write => PlanWrite(write.Kind, write.Name, write.Body, live, mistakes)).ToList();
         steps.AddRange(manifest.Deletes.Select(delete => new HealthModelBuildStep(
@@ -39,14 +31,14 @@ internal static class HealthModelBuildPlanner
         var current = live.GetValueOrDefault(key);
         try
         {
-            var desired = kind == HealthModelKind.HealthModel ? NormalizeTagKeys(current, body) : body;
-            var after = HealthModelWire.Writable(kind, HealthModelJson.Merge(current, desired));
+            var after = HealthModelWire.Writable(kind, HealthModelJson.Merge(current, body));
             var before = current is null ? null : HealthModelWire.Writable(kind, current);
+            RemoveIntroducedEmptyTags(before, after);
 
             var kept = HealthModelJson.Paths(after, includeEmpty: true);
             var returned = HealthModelJson.Paths(current, includeEmpty: true);
             var unknown = HealthModelJson.Paths(body, includeEmpty: true)
-                .Where(path => !ContainsPath(kept, path) && !ContainsPath(returned, path) && !ServiceOwned(path) && !IsTagPath(path))
+                .Where(path => !ContainsPath(kept, path) && !ContainsPath(returned, path) && !ServiceOwned(path) && !IsSupportedTagPath(kind, path))
                 .Order(StringComparer.Ordinal)
                 .ToList();
             if (unknown.Count > 0)
@@ -65,34 +57,45 @@ internal static class HealthModelBuildPlanner
         }
     }
 
-    private static JsonObject NormalizeTagKeys(JsonObject? current, JsonObject desired)
+    private static void RemoveIntroducedEmptyTags(JsonObject? before, JsonObject after)
     {
-        if (current?["tags"] is not JsonObject liveTags || desired["tags"] is not JsonObject requestedTags)
+        if (before?["properties"]?["tags"] is not null
+            || after["properties"] is not JsonObject properties
+            || properties["tags"] is not JsonObject { Count: 0 })
         {
-            return desired;
+            return;
         }
 
-        JsonObject? normalized = null;
-        foreach (var asked in requestedTags.Select(property => property.Key))
-        {
-            var liveKey = liveTags.Select(property => property.Key).FirstOrDefault(key => string.Equals(key, asked, StringComparison.OrdinalIgnoreCase));
-            if (liveKey is not null && !string.Equals(liveKey, asked, StringComparison.Ordinal))
-            {
-                normalized ??= (JsonObject)desired.DeepClone();
-                var tags = (JsonObject)normalized["tags"]!;
-                var value = tags[asked];
-                tags.Remove(asked);
-                tags[liveKey] = value;
-            }
-        }
-
-        return normalized ?? desired;
+        properties.Remove("tags");
     }
 
     private static bool ServiceOwned(string path)
     {
         var segments = path.Split('.');
         return s_envelope.Contains(segments[0]) || segments.Any(s_serviceOwned.Contains);
+    }
+
+    private static bool IsSupportedTagPath(HealthModelKind kind, string path)
+    {
+        if (!path.StartsWith("properties.tags", StringComparison.Ordinal)
+            || path.Length > "properties.tags".Length && path["properties.tags".Length] != '.')
+        {
+            return false;
+        }
+
+        const string TagProbe = "mcpTagProbe";
+        var probe = new JsonObject
+        {
+            ["properties"] = new JsonObject { ["tags"] = new JsonObject { [TagProbe] = "value" } },
+        };
+        try
+        {
+            return HealthModelJson.Paths(HealthModelWire.Writable(kind, probe)).Contains($"properties.tags.{TagProbe}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or JsonException or ArgumentException or InvalidCastException or KeyNotFoundException)
+        {
+            return false;
+        }
     }
 
     private static bool ContainsPath(HashSet<string> paths, string path)
@@ -107,7 +110,4 @@ internal static class HealthModelBuildPlanner
                 && (kept[slash..].Equals(path[slash..], StringComparison.OrdinalIgnoreCase)
                     || kept[slash..].StartsWith(path[slash..] + '.', StringComparison.OrdinalIgnoreCase))));
     }
-
-    private static bool IsTagPath(string path) =>
-        path.Split('.').Any(segment => string.Equals(segment, "tags", StringComparison.Ordinal));
 }
